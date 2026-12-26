@@ -183,6 +183,8 @@ some-project/                 # 业务项目（可选的父目录）
 - **PRD 文档主文件名**（`pages/doc-NNN/xxx.md` 的 `xxx`）支持简体中文等 Unicode，规则见 [`shared/prd-filename-sanitize.js`](shared/prd-filename-sanitize.js)；目录名仍为 `doc-NNN`。
 - `.env.local` 含飞书密钥，**绝不提交 git**
 - `.local/` 是运行时缓存（auth token、同步快照），不提交 git
+- `npm run dev` 用 React 正式版，写文档更快；改编辑器代码、要热更新和 React 调试信息时用 `npm run dev:debug`
+- 页面和别处同时改同一篇：不同的地方自动合并；同一处留页面上的，另一份存到 `pages-backup/冲突/`
 - `release-info.json` 应与 `package.json` 的 `version` 保持一致，用于启动前的版本提示与更新说明
 - 端口 `6001` 必须与飞书应用后台配置的回调地址一致
 - 飞书应用需开通权限：`docx:document`、`wiki:wiki:readonly`、`board:whiteboard:node:create`、`board:whiteboard:node:read`、`docs:document.media:upload`、`docs:document.media:download`、`contact:user.base:readonly`

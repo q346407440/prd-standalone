@@ -12,6 +12,7 @@ import {
   CREATE_DOC_API,
   SWITCH_DOC_API,
   BACKUP_DOC_API,
+  KEEP_CONFLICT_API,
   EXPORT_PDF_API,
   DEFAULT_PRD_SLUG,
 } from './prd-constants.js';
@@ -34,6 +35,18 @@ export async function backupPrdDoc(slug) {
   if (!res.ok || !data.ok) {
     throw new Error(data.error || `backup failed: ${res.status}`);
   }
+  return data;
+}
+
+/** 两边改了同一处时，把磁盘上的那份另存到 pages-backup/冲突/ */
+export async function keepPrdConflictCopy(slug, content) {
+  const res = await fetch(`${KEEP_CONFLICT_API}${slugToApiSuffix(slug)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || `keep conflict failed: ${res.status}`);
   return data;
 }
 

@@ -859,6 +859,33 @@ export function createFileHandlers({ rootDir, pagesDir, activeFile, annotationAs
       });
     },
 
+    /** POST /__prd__/keep-conflict?slug=doc-001：把合并时没采用的那份存到 pages-backup/冲突/ */
+    keepConflict(req, res) {
+      const slug = new URL(req.url, 'http://localhost').searchParams.get('slug');
+      const reply = (status, body) => {
+        res.statusCode = status;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify(body));
+      };
+      if (!isSafeDocSlug(slug)) return reply(400, { ok: false, error: 'invalid slug' });
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        try {
+          const { content } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (typeof content !== 'string') return reply(400, { ok: false, error: 'content must be string' });
+          const dir = path.join(pagesBackupRoot, '冲突');
+          fs.mkdirSync(dir, { recursive: true });
+          const file = path.join(dir, `${slug}-${formatPrdBackupTimestamp()}.md`);
+          fs.writeFileSync(file, content, 'utf8');
+          return reply(200, { ok: true, file });
+        } catch (e) {
+          return reply(500, { ok: false, error: String(e?.message || e) });
+        }
+      });
+      return undefined;
+    },
+
     /**
      * POST /__prd__/backup-doc?slug=doc-001
      * 将 pages/<slug>/ 镜像到 pages-backup/<slug>/s0|s1|s2（三槽轮替：优先补空槽，三槽都有后覆盖最旧）

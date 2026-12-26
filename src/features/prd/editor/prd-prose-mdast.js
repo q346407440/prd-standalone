@@ -140,7 +140,7 @@ function stringifyNodeWithGfm(node) {
   try {
     return unified()
       .use(remarkStringify)
-      .use(remarkGfm)
+      .use(remarkGfm, { tablePipeAlign: false })
       .stringify({ type: 'root', children: [node] })
       .replace(/\s+$/, '');
   } catch {

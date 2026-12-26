@@ -7,8 +7,8 @@ import './styles/prd.css';
 import './styles/prd-annotations.css';
 import './styles/prd-overview.css';
 import './styles/prd-page-edit.css';
-import { parsePrd } from './prd-parser';
-import { serializePrd } from './prd-writer';
+import { loadPrdBlocks } from './prd-preserve.js';
+import { createDocSession, saveDocSession } from './prd-persist.js';
 import { normalizePrdMdForLoad } from './prd-md-normalize.js';
 import { buildChapterIndex } from './prd-chapter-anchor.js';
 import {
@@ -61,7 +61,6 @@ import {
 import {
   slugToMdPath,
   genId,
-  diffRemovedPrdPaths,
   stripInlineMarkdownForTocDisplay,
 } from './prd-utils.js';
 import { ActiveSlugProvider } from './active-slug-context.jsx';
@@ -75,6 +74,7 @@ import {
   saveAnnotationAsset,
   deleteAnnotationAsset,
   deletePrdImage,
+  keepPrdConflictCopy,
   fetchActiveDoc,
   fetchDocList,
   exportPrdPdf,
@@ -96,8 +96,6 @@ import {
   cloneBlockWithNewId,
   globalSelectionForDuplicatedBlock,
   makePrdSectionTemplateBlocks,
-  normalizeLegacyBlocks,
-  expandParagraphBlocksOnBlankLines,
   reconcileTightJoinPrevForParagraphRuns,
   getBlockMd,
   setBlockMd,
@@ -192,15 +190,17 @@ export function PrdPage() {
   const annotationsRef = useRef(createEmptyAnnotationsDoc());
   const annotationsReadyRef = useRef(false);
   const [annotationModalState, setAnnotationModalState] = useState(null);
-  /** 上次成功写入磁盘的 md 全文，用于对比 /prd/ 引用以删除孤儿图片 */
-  const lastSavedMdRef = useRef('');
+  /** 现在打开的这篇文档，见 prd-persist.js */
+  const docSessionRef = useRef(null);
   const blocksRef = useRef(null);
   const persistDebounceRef = useRef(null);
   const persistRunningRef = useRef(false);
-  const persistQueuedBlocksRef = useRef(null);
+  /** 排队等保存的 { session, blocks } */
+  const persistQueueRef = useRef(null);
   const runPersistAsyncRef = useRef(null);
   const hasPendingLocalChangesRef = useRef(false);
-  const hasExternalMdConflictRef = useRef(false);
+  /** 磁盘上有新内容，但正在打字，等光标离开再载入 */
+  const reloadWhenIdleRef = useRef(false);
   const viewportPersistTimerRef = useRef(null);
   const toastTimersRef = useRef(new Map());
   const blockRefs = useRef({});
@@ -651,13 +651,14 @@ export function PrdPage() {
       pendingViewportRestoreRef.current = null;
     }
     const normalizedMd = normalizePrdMdForLoad(mdText);
-    lastSavedMdRef.current = mdText;
+    docSessionRef.current = createDocSession({
+      slug: activeSlugRef.current,
+      mdPath: activeMdPathRef.current,
+      md: mdText,
+    });
     hasPendingLocalChangesRef.current = false;
-    hasExternalMdConflictRef.current = false;
     setLoadErr('');
-    const parsedBlocks = expandParagraphBlocksOnBlankLines(
-      normalizeLegacyBlocks(parsePrd(mdText)),
-    );
+    const parsedBlocks = loadPrdBlocks(mdText);
     const reconciled = reconcileLoadedBlockIds(blocksRef.current, parsedBlocks);
     setBlocks(reconciled);
     if (normalizedMd !== mdText) {
@@ -668,8 +669,10 @@ export function PrdPage() {
   }, []);
 
   const refreshPrdMdFromDisk = useCallback(async ({ showSyncedToast = false } = {}) => {
-    const md = await fetchPrdMd(activeMdPathRef.current);
-    if (md === lastSavedMdRef.current) return false;
+    const session = docSessionRef.current;
+    if (!session) return false;
+    const md = await fetchPrdMd(session.mdPath);
+    if (docSessionRef.current !== session || md === session.diskMd) return false;
     applyLoadedPrdMd(md, { preserveViewport: true });
     if (showSyncedToast) {
       showToast({
@@ -682,77 +685,86 @@ export function PrdPage() {
     return true;
   }, [applyLoadedPrdMd, showToast]);
 
+  /** 光标还在编辑框里：框里的字没交出来，这时载入新内容会把它冲掉 */
+  const isTypingInDoc = useCallback(() => {
+    const el = document.activeElement;
+    return Boolean(el && contentScrollRef.current?.contains(el)
+      && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'INPUT'));
+  }, []);
+
   // 實際寫盤（可排隊，避免並發覆蓋）
   const runPersistAsync = useCallback(async (nextBlocks) => {
+    const session = docSessionRef.current;
+    if (!session) return;
     if (persistRunningRef.current) {
-      persistQueuedBlocksRef.current = nextBlocks;
+      persistQueueRef.current = [
+        ...(persistQueueRef.current || []).filter((job) => job.session !== session),
+        { session, blocks: nextBlocks },
+      ];
       return;
     }
     persistRunningRef.current = true;
+    const api = {
+      fetchMd: fetchPrdMd,
+      saveMd: savePrdMd,
+      deleteImage: deletePrdImage,
+      keepConflictCopy: keepPrdConflictCopy,
+    };
+    let job = { session, blocks: nextBlocks };
+    let needsReload = false;
     try {
-      let toSave = nextBlocks;
-      while (toSave) {
-        persistQueuedBlocksRef.current = null;
+      while (job) {
+        const isCurrent = () => docSessionRef.current === job.session;
         showToast({
           id: 'persist-status',
           message: '保存中…',
           tone: 'warning',
           duration: null,
         });
-        const newMd = serializePrd(toSave);
-        const oldMd = lastSavedMdRef.current;
-        if (newMd === oldMd) {
-          hasPendingLocalChangesRef.current = false;
-          showToast({
-            id: 'persist-status',
-            message: '已保存',
-            tone: 'success',
-            duration: 1800,
-          });
-          toSave = persistQueuedBlocksRef.current;
-          continue;
-        }
         try {
-          const latestMd = await fetchPrdMd(activeMdPathRef.current);
-          if (latestMd !== oldMd) {
-            lastSavedMdRef.current = latestMd;
-            showToast({
-              id: 'persist-status',
-              message: '检测到文档已被外部更新，正在合并保存…',
-              tone: 'warning',
-              duration: 1800,
-            });
+          const result = await saveDocSession(job.session, job.blocks, api);
+          const next = persistQueueRef.current?.shift() || null;
+          const editing = Boolean(persistDebounceRef.current) || next?.session === job.session;
+          if (isCurrent()) {
+            needsReload = needsReload || result.external;
+            if (!editing) hasPendingLocalChangesRef.current = false;
           }
-          const removed = diffRemovedPrdPaths(lastSavedMdRef.current, newMd);
-          for (const p of removed) {
-            await deletePrdImage(p, activeSlugRef.current).catch(() => {});
-          }
-          await savePrdMd(newMd, activeSlugRef.current);
-          lastSavedMdRef.current = newMd;
-          hasPendingLocalChangesRef.current = false;
-          hasExternalMdConflictRef.current = false;
           showToast({
             id: 'persist-status',
-            message: '已保存',
-            tone: 'success',
-            duration: 1800,
+            message: result.conflicts
+              ? `已保存。有 ${result.conflicts} 处两边都改了，留的是页面上的；另一份存在 pages-backup/冲突/`
+              : '已保存',
+            tone: result.conflicts ? 'warning' : 'success',
+            duration: result.conflicts ? 8000 : 1800,
           });
+          job = next;
         } catch {
-          hasPendingLocalChangesRef.current = false;
+          // 没存上：改动留着不算已保存，下次编辑会再存
           showToast({
             id: 'persist-status',
-            message: '保存失败（请确认 dev server 正在运行）',
+            message: '保存失败（请确认 dev server 正在运行），改动还在页面上，先别刷新',
             tone: 'error',
-            duration: 2600,
+            duration: 6000,
           });
-          break;
+          job = persistQueueRef.current?.shift() || null;
         }
-        toSave = persistQueuedBlocksRef.current;
       }
     } finally {
       persistRunningRef.current = false;
     }
-  }, [showToast]);
+    if (needsReload && (hasPendingLocalChangesRef.current || isTypingInDoc())) {
+      reloadWhenIdleRef.current = true;
+    } else if (needsReload && docSessionRef.current) {
+      reloadWhenIdleRef.current = false;
+      applyLoadedPrdMd(docSessionRef.current.diskMd, { preserveViewport: true });
+      showToast({
+        id: 'prd-live-sync',
+        message: '文档在别处也改过，已合并到页面上',
+        tone: 'success',
+        duration: 2400,
+      });
+    }
+  }, [applyLoadedPrdMd, isTypingInDoc, showToast]);
   runPersistAsyncRef.current = runPersistAsync;
 
   const schedulePersist = useCallback(() => {
@@ -768,6 +780,18 @@ export function PrdPage() {
   useEffect(() => () => {
     if (persistDebounceRef.current) clearTimeout(persistDebounceRef.current);
   }, []);
+
+  /** 切走之前，把还没存的改动存到原来那篇 */
+  const leaveCurrentDoc = useCallback(() => {
+    if (persistDebounceRef.current) {
+      clearTimeout(persistDebounceRef.current);
+      persistDebounceRef.current = null;
+      if (blocksRef.current) void runPersistAsync(blocksRef.current);
+    }
+    docSessionRef.current = null;
+    hasPendingLocalChangesRef.current = false;
+    reloadWhenIdleRef.current = false;
+  }, [runPersistAsync]);
 
   // 初次載入（先获取 active-doc，再并行加载 md/meta/annotations）
   // ?pdf=1&slug=doc-xxx：后端导出专用，按 slug 加载且不改写 active-doc
@@ -867,10 +891,11 @@ export function PrdPage() {
     if (typeof window === 'undefined' || typeof window.EventSource === 'undefined') return undefined;
     const source = new window.EventSource(PRD_EVENTS_API);
     const handleMdChanged = () => {
-      if (hasPendingLocalChangesRef.current || persistRunningRef.current) {
+      if (hasPendingLocalChangesRef.current || persistRunningRef.current || isTypingInDoc()) {
+        reloadWhenIdleRef.current = true;
         showToast({
           id: 'prd-live-sync',
-          message: '检测到文档已被外部更新，当前编辑内容将在保存时覆盖',
+          message: '检测到文档已被外部更新，保存时会和你的改动合并',
           tone: 'warning',
           duration: 2400,
         });
@@ -919,14 +944,28 @@ export function PrdPage() {
           });
         });
     };
+    // 光标离开编辑框：有改动的走保存（会合并再载入），没改动的直接载入
+    let idleTimer = null;
+    const handleFocusOut = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        if (!reloadWhenIdleRef.current || isTypingInDoc()) return;
+        if (hasPendingLocalChangesRef.current || persistRunningRef.current) return;
+        reloadWhenIdleRef.current = false;
+        handleMdChanged();
+      }, PERSIST_DEBOUNCE_MS);
+    };
+    document.addEventListener('focusout', handleFocusOut);
     source.addEventListener('md-changed', handleMdChanged);
     source.addEventListener('prd-sidecar-changed', handleSidecarChanged);
     return () => {
+      clearTimeout(idleTimer);
+      document.removeEventListener('focusout', handleFocusOut);
       source.removeEventListener('md-changed', handleMdChanged);
       source.removeEventListener('prd-sidecar-changed', handleSidecarChanged);
       source.close();
     };
-  }, [refreshPrdMdFromDisk, showToast]);
+  }, [isTypingInDoc, refreshPrdMdFromDisk, showToast]);
 
   const saveMergedMetaNow = useCallback((opts) => {
     void savePrdMeta(
@@ -2119,17 +2158,18 @@ export function PrdPage() {
               onSyncSourceTree={() => false}
               onSyncPrototypeHtml={() => false}
               onSwitch={(slug) => {
+                leaveCurrentDoc();
                 activeSlugRef.current = slug;
                 setActiveSlug(slug);
                 setBlocks(null);
                 setLoadErr('');
-                lastSavedMdRef.current = '';
-                hasPendingLocalChangesRef.current = false;
-                hasExternalMdConflictRef.current = false;
                 fetchActiveDoc().then(({ mdPath }) => {
                   activeMdPathRef.current = mdPath;
                   fetchPrdMd(mdPath)
-                    .then((md) => applyLoadedPrdMd(md, { restoreSnapshot: readPersistedViewportSnapshot(slug) }))
+                    .then((md) => {
+                      if (activeSlugRef.current !== slug) return;
+                      applyLoadedPrdMd(md, { restoreSnapshot: readPersistedViewportSnapshot(slug) });
+                    })
                     .catch((e) => setLoadErr(e.message));
                 });
               }}
@@ -2203,17 +2243,18 @@ export function PrdPage() {
               onSyncSourceTree={handleSyncSourceTree}
               onSyncPrototypeHtml={handleSyncPrototypeHtml}
               onSwitch={(slug) => {
+                leaveCurrentDoc();
                 activeSlugRef.current = slug;
                 setActiveSlug(slug);
                 setBlocks(null);
                 setLoadErr('');
-                lastSavedMdRef.current = '';
-                hasPendingLocalChangesRef.current = false;
-                hasExternalMdConflictRef.current = false;
                 fetchActiveDoc().then(({ mdPath }) => {
                   activeMdPathRef.current = mdPath;
                   fetchPrdMd(mdPath)
-                    .then((md) => applyLoadedPrdMd(md, { restoreSnapshot: readPersistedViewportSnapshot(slug) }))
+                    .then((md) => {
+                      if (activeSlugRef.current !== slug) return;
+                      applyLoadedPrdMd(md, { restoreSnapshot: readPersistedViewportSnapshot(slug) });
+                    })
                     .catch((e) => setLoadErr(e.message));
                 });
                 fetchPrdMeta(slug).then((meta) => {

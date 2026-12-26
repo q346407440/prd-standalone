@@ -12,11 +12,11 @@
  *   { type: 'mermaid', code }
  *   { type: 'mindmap', code }
  *
- * CellElement：{ element: TextElement | ImageElement | MermaidElement | MindmapElement }
+ * CellElement：{ elements: (TextElement | ImageElement | MermaidElement | MindmapElement)[] }；
+ * 元素带 joinPrev: true 表示原文里和前一个元素在同一行
  */
 
 import { serializeMarkdownImage } from './prd-image-markdown.js';
-import { isIslandBlockType } from './prd-island-block-markers.js';
 
 // ─── Element → 字串（GFM 舊格式，供離線匯出和飛書使用）──────────────────────
 
@@ -25,14 +25,18 @@ function serializeOneElementGfm(element) {
   if (element.type === 'image') return serializeMarkdownImage(element.src, element.alt);
   if (element.type === 'mermaid') return `:::mermaid:::${element.code || ''}:::end-mermaid:::`;
   if (element.type === 'mindmap') return `:::mindmap:::${element.code || ''}:::end-mindmap:::`;
-  return element.markdown || '';
+  return String(element.markdown || '').replace(/\n+/g, '<br>');
 }
 
 function serializeCellElementGfm(cell) {
   if (!cell) return '';
   if (Array.isArray(cell.elements)) {
-    const parts = cell.elements.map(serializeOneElementGfm).filter((s) => s !== '');
-    return parts.join('<br>');
+    let out = '';
+    cell.elements.forEach((el) => {
+      const text = serializeOneElementGfm(el);
+      if (text) out += out && !el.joinPrev ? `<br>${text}` : text;
+    });
+    return out;
   }
   if (cell.element) return serializeOneElementGfm(cell.element);
   return '';
@@ -50,7 +54,7 @@ export function serializeGfmTable(headers, rows) {
     })
   );
 
-  const cellText = (v) => (v == null ? '' : String(v));
+  const cellText = (v) => (v == null ? '' : String(v).replace(/(?<!\\)\|/g, '\\|'));
   const headerLine = '| ' + headers.map(cellText).join(' | ') + ' |';
   const sepLine = '| ' + headers.map(() => '---').join(' | ') + ' |';
   const dataLines = stringRows.map(
@@ -58,6 +62,11 @@ export function serializeGfmTable(headers, rows) {
   );
 
   return [headerLine, sepLine, ...dataLines].join('\n');
+}
+
+/** 单元格格式用列名认列：列名空着、重名、带逗号或引号的认不出来，这种表写成管道表 */
+function canUseCellFormat(headers) {
+  return headers.every((h) => h && !/[,"]/.test(h)) && new Set(headers).size === headers.length;
 }
 
 // ─── Cell 標記格式序列化（v2 新格式）────────────────────────────────────────
@@ -88,12 +97,7 @@ function isListLine(text) {
 }
 
 /**
- * 先把 splitMarkdownByInlineImages 拆散的碎片（text prefix + image + text suffix）
- * 合併回邏輯行，再按行類型決定分隔符。
- *
- * 識別碎片的規則：
- * - image 前面緊跟的 text 末尾不含換行 → 它們原本是同一行
- * - image 後面緊跟的 text 不以列表前綴開頭 → 它們原本是同一行的後綴
+ * 格内元素 → 文字。原本在同一行的图文（带 joinPrev）接在一起；其余各自成段，列表项之间不空行。
  */
 export function serializeCellContent(cell) {
   if (!cell) return '';
@@ -125,64 +129,30 @@ export function serializeCellContent(cell) {
  */
 function mergeInlineImageFragmentParts(elements) {
   const merged = [];
-  let i = 0;
-
-  while (i < elements.length) {
-    const el = elements[i];
-    if (!el) { i++; continue; }
-
+  elements.forEach((el, idx) => {
+    if (!el) return;
     if (el.type === 'mermaid') {
-      merged.push({
-        kind: 'block',
-        parts: [{ idx: i, str: `\`\`\`mermaid\n${el.code || ''}\n\`\`\`` }],
-      });
-      i++;
-      continue;
+      merged.push({ kind: 'block', parts: [{ idx, str: `\`\`\`mermaid\n${el.code || ''}\n\`\`\`` }] });
+      return;
     }
     if (el.type === 'mindmap') {
-      merged.push({
-        kind: 'block',
-        parts: [{ idx: i, str: el.code || '' }],
-      });
-      i++;
-      continue;
+      merged.push({ kind: 'block', parts: [{ idx, str: el.code || '' }] });
+      return;
     }
-
-    if (el.type === 'image') {
-      const parts = [{ idx: i, str: serializeMarkdownImage(el.src, el.alt) }];
-      i++;
-      while (i < elements.length && elements[i]?.type === 'text' && isInlineSuffix(elements[i].markdown)) {
-        parts.push({ idx: i, str: elements[i].markdown });
-        i++;
-      }
-      merged.push({ kind: 'text', parts });
-      continue;
-    }
-
-    const md = el.markdown || '';
-    if (!md) { i++; continue; }
-
-    const parts = [{ idx: i, str: md }];
-    i++;
-    while (i < elements.length && elements[i]?.type === 'image') {
-      parts.push({ idx: i, str: serializeMarkdownImage(elements[i].src, elements[i].alt) });
-      i++;
-      while (i < elements.length && elements[i]?.type === 'text' && isInlineSuffix(elements[i].markdown)) {
-        parts.push({ idx: i, str: elements[i].markdown });
-        i++;
-      }
-    }
-
-    const line = parts.map((p) => p.str).join('');
-    merged.push({ kind: isListLine(line) ? 'list' : 'text', parts });
-  }
-
-  return merged;
+    const str = el.type === 'image' ? serializeMarkdownImage(el.src, el.alt) : (el.markdown || '');
+    if (!str) return;
+    const prev = merged[merged.length - 1];
+    if (el.joinPrev && prev && prev.kind !== 'block') prev.parts.push({ idx, str });
+    else merged.push({ kind: 'text', parts: [{ idx, str }] });
+  });
+  return merged.map((seg) => (seg.kind === 'text' && isListLine(seg.parts.map((p) => p.str).join(''))
+    ? { ...seg, kind: 'list' }
+    : seg));
 }
 
 /**
  * 把 splitMarkdownByInlineImages 拆散的碎片重組回邏輯行。
- * 只合併「原本是同一行的行內圖文混排」碎片，不合併 <br> 分段的獨立段落。
+ * 只合併帶 joinPrev 的碎片（原本在同一行），獨立段落不合併。
  */
 function mergeInlineImageFragments(elements) {
   return mergeInlineImageFragmentParts(elements).map((seg) => ({
@@ -232,14 +202,9 @@ export function getCellElementCharStartsInSerializedCell(cell) {
   return starts;
 }
 
-function isInlineSuffix(text) {
-  if (!text) return false;
-  return !LIST_LINE_RE.test(text) && !text.startsWith('**') && !text.startsWith('![');
-}
-
 // ─── 單個 Block 序列化 ───────────────────────────────────────────────────────
 
-function serializeBlock(block) {
+export function serializeBlock(block) {
   const { type, content } = block;
   const headingMatch = type.match(/^h([1-7])$/);
 
@@ -272,6 +237,7 @@ function serializeBlock(block) {
 
     case 'table': {
       const headers = content.headers || [];
+      if (headers.length && !canUseCellFormat(headers)) return serializeGfmTable(headers, content.rows || []);
       const colsAttr = headers.join(',');
       const marker = `<!-- block:table cols="${colsAttr}" -->`;
       const tableText = serializeCellFormatTable(headers, content.rows || []);

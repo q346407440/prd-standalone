@@ -608,7 +608,13 @@ function diffSignatures(oldSigs, newSigs) {
 
 // ─── 增量同步：快照持久化 ──────────────────────────────────────────────────
 
-function snapshotFilePath(state) {
+/** 每篇飞书文档一份快照，来回切着同步也能只传改过的 */
+function snapshotFilePath(state, documentId) {
+  return path.join(state.localDir, 'feishu-sync-snapshots', `${encodeURIComponent(documentId)}.json`);
+}
+
+/** 只存最近一篇的单文件快照：对应的那篇还没有自己的快照时，从这里接着用 */
+function lastSnapshotFilePath(state) {
   return path.join(state.localDir, 'feishu-sync-snapshot.json');
 }
 
@@ -634,14 +640,15 @@ function isSameSnapshotSource(snapshot, sourceSlug, sourceTitle) {
 }
 
 function loadSnapshot(state, documentId) {
-  const data = readJsonFile(snapshotFilePath(state), null);
+  const data = readJsonFile(snapshotFilePath(state, documentId), null)
+    || readJsonFile(lastSnapshotFilePath(state), null);
   if (!data || data.documentId !== documentId) return null;
   if (!Array.isArray(data.signatures) || !Array.isArray(data.feishuRootBlockIds)) return null;
   return data;
 }
 
 function saveSnapshot(state, snapshot) {
-  writeJsonFile(snapshotFilePath(state), snapshot);
+  writeJsonFile(snapshotFilePath(state, snapshot.documentId), snapshot);
 }
 
 /**

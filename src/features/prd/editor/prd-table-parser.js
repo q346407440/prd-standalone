@@ -39,6 +39,23 @@ export function parseSingleElement(s) {
 }
 
 /**
+ * 一段文字按行內圖片拆成元素。原本挨在一行裡的，後一個帶 joinPrev，保存時接回同一行；中間換了行的不帶。
+ */
+function splitParagraphToElements(markdown) {
+  const text = markdown ?? '';
+  const parts = splitMarkdownByInlineImages(text);
+  if (parts.length < 2) return parts;
+  let pos = 0;
+  return parts.map((el, i) => {
+    const str = el.type === 'image' ? '![' : el.markdown;
+    const at = text.indexOf(str, pos);
+    const gap = text.slice(pos, at);
+    pos = el.type === 'image' ? text.indexOf(')', at) + 1 : at + str.length;
+    return i > 0 && !gap.includes('\n') ? { ...el, joinPrev: true } : el;
+  });
+}
+
+/**
  * 把單元格字串解析為 CellElement。
  * 格內多個段落以 <br> 分隔。表格列在原始檔中須以 `|` 開頭；儲格內若需真換行（如 Mermaid 多行），
  * 由 parseGfmTable 合併後續不以 `|` 開頭的續行。
@@ -58,7 +75,7 @@ export function parseCellElement(cellStr) {
       .map(parseSingleElement)
       .flatMap((el) => {
         if (el.type !== 'text') return [el];
-        return splitMarkdownByInlineImages(el.markdown ?? '');
+        return splitParagraphToElements(el.markdown);
       }),
   };
 }
@@ -90,8 +107,8 @@ export function parseGfmTable(block) {
   const parseRow = (line) =>
     line
       .replace(/^\||\|$/g, '')
-      .split('|')
-      .map((c) => c.replace(/^ /, '').trimEnd());
+      .split(/(?<!\\)\|/)
+      .map((c) => c.replace(/\\\|/g, '|').replace(/^ /, '').trimEnd());
 
   const headers = parseRow(tableLines[0]).map((h) => canonicalPrdColumnName(h));
   const rows = tableLines.slice(2).map((line) => parseRow(line).map(parseCellElement));
@@ -220,7 +237,7 @@ function parseCellContent(text) {
           if (el.type !== 'text') {
             elements.push(el);
           } else {
-            const split = splitMarkdownByInlineImages(el.markdown ?? '');
+            const split = splitParagraphToElements(el.markdown);
             elements.push(...split);
           }
         }
@@ -229,7 +246,7 @@ function parseCellContent(text) {
         if (el.type !== 'text') {
           elements.push(el);
         } else {
-          const split = splitMarkdownByInlineImages(el.markdown ?? '');
+          const split = splitParagraphToElements(el.markdown);
           elements.push(...split);
         }
       }

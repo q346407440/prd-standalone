@@ -76,5 +76,5 @@ PRD 正文（`pages/<slug>/*.md`）写完或改完后，**用本地文档 / 本�
 - **table / mermaid / mindmap 闭合（强制）**：这三种**顶层**块在正文结束后、下一个 `<!-- block:… -->` 之前（或文件末尾），须**独占一行**写 **`<!-- /block:table -->`** / **`<!-- /block:mermaid -->`** / **`<!-- /block:mindmap -->`**，与 opening 的 type **一致**；**禁止**把闭合行写进表格 cell。存量文可无闭合（解析兼容）；**新写或本轮改动的上述块须写全 opening + 正文 + closing**。
 - 表格使用 **cell 标记格式**：`<!-- block:table cols="列1,列2,..." -->`（**无 id**）+ `<!-- cell:rN:列名 -->`（N 从 1 递增）+ 全部 cell 区结束后 **`<!-- /block:table -->`**。**无独立 `<!-- row:N -->`**。格内用**原生 Markdown**（段落空行分隔、列表 `- ` / `  - `、图片独立成行）。
 - **mermaid / mindmap 不入格（强制）**：cell 内**禁止**出现 `` ```mermaid `` 围栏或冒充脑图的缩进列表——所有图必须抽到表格外作为顶层 `<!-- block:mermaid -->` / `<!-- block:mindmap -->`，cell 内只能用一句话引用。详见上方「格式规则速查 → mermaid / mindmap 仅顶层」与 SKILL **「六」**。
-- **废除**：GFM 管道行表格、`<br>` 换行、`:::mermaid:::` / `:::mindmap:::` 包裹语法。Parser 兼容读取旧格式（打开→保存自动迁移）。
+- **废除**：GFM 管道行表格、`<br>` 换行、`:::mermaid:::` / `:::mindmap:::` 包裹语法。Parser 兼容读取旧格式（没改到的保持原样，不自动迁移）。
 - 完整语法与示例见 `.cursor/skills/prd-spec/SKILL.md`（**「五」「六」** 及 `prd-writing-guard` 首节 block 约定）。

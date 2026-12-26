@@ -223,7 +223,7 @@ API 在 `127.0.0.1:6001`；可用 Shell `curl -s -X POST … -H 'Content-Type: a
 
 #### cell 标记格式（表格语法 v2）
 
-表格使用 cell 标记格式，**废除** GFM 管道行和独立 `<!-- row:N -->` 标记。结构：`<!-- block:table cols="列1,列2,..." -->` → `<!-- cell:rN:列名 -->`（重复至最后一格）→ **`<!-- /block:table -->`**（独占一行，**不得**写在 cell 内容行内）。`block:table` **无 id 属性**，只有 `cols`。每个 cell 标记自带行号 `rN`（N 从 1 递增），Agent 可 `grep "cell:r2:前端能力期望"` 精准定位。格内用**原生 Markdown**：段落间空行分隔、列表直接 `- ` / `  - `、图片 **`![语义说明](url)`** 独立一行。**禁止格内放 mermaid / mindmap（强制）**——流程图、时序图、状态图、逻辑图、脑图等**一律**抽到表格外作为顶层 `<!-- block:mermaid -->` … **`<!-- /block:mermaid -->`** / `<!-- block:mindmap -->` … **`<!-- /block:mindmap -->`**，cell 内只能用一句话引用（详见 **六 → 顶层 island 闭合**、**六 → Mermaid 图表 block**）。**废除** `<br>` 换行、`:::mermaid:::` / `:::mindmap:::` 包裹语法。Parser 仍兼容读取旧 GFM 管道行格式（打开→保存自动迁移）。详见 `prd-writing-guard.mdc`。
+表格使用 cell 标记格式，**废除** GFM 管道行和独立 `<!-- row:N -->` 标记。结构：`<!-- block:table cols="列1,列2,..." -->` → `<!-- cell:rN:列名 -->`（重复至最后一格）→ **`<!-- /block:table -->`**（独占一行，**不得**写在 cell 内容行内）。`block:table` **无 id 属性**，只有 `cols`。每个 cell 标记自带行号 `rN`（N 从 1 递增），Agent 可 `grep "cell:r2:前端能力期望"` 精准定位。格内用**原生 Markdown**：段落间空行分隔、列表直接 `- ` / `  - `、图片 **`![语义说明](url)`** 独立一行。**禁止格内放 mermaid / mindmap（强制）**——流程图、时序图、状态图、逻辑图、脑图等**一律**抽到表格外作为顶层 `<!-- block:mermaid -->` … **`<!-- /block:mermaid -->`** / `<!-- block:mindmap -->` … **`<!-- /block:mindmap -->`**，cell 内只能用一句话引用（详见 **六 → 顶层 island 闭合**、**六 → Mermaid 图表 block**）。**废除** `<br>` 换行、`:::mermaid:::` / `:::mindmap:::` 包裹语法。Parser 仍兼容读取旧 GFM 管道行格式（没改到的保持原样，不自动迁移）。详见 `prd-writing-guard.mdc`。
 
 #### 格内 Markdown 与图片
 

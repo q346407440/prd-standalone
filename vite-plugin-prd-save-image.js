@@ -24,6 +24,7 @@ const API_SWITCH_DOC = '/__prd__/switch-doc';
 const API_ACTIVE_DOC = '/__prd__/active-doc';
 const API_RENAME_DOC = '/__prd__/rename-doc';
 const API_BACKUP_DOC = '/__prd__/backup-doc';
+const API_KEEP_CONFLICT = '/__prd__/keep-conflict';
 const API_SYNC_NATIVE_MD = '/__prd__/sync-native-md';
 const API_PICK_DIRECTORY = '/__prd__/pick-directory';
 const API_READ_PROTOTYPE_HTML_DIR = '/__prd__/read-prototype-html-dir';
@@ -74,6 +75,10 @@ function attachMiddleware(server, liveSync, docHandlers, fileHandlers) {
       // 与磁盘上的 .active-doc.json 对齐监视目标（长驻 dev 时避免仍监听已切换的 slug）
       liveSync.rewatchActiveDoc();
       docHandlers.activeDoc(req, res);
+      return;
+    }
+    if (pathOnly === API_KEEP_CONFLICT && req.method === 'POST') {
+      fileHandlers.keepConflict(req, res);
       return;
     }
     if (pathOnly === API_BACKUP_DOC && req.method === 'POST') {
