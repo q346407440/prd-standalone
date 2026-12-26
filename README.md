@@ -185,4 +185,4 @@ some-project/                 # 业务项目（可选的父目录）
 - `.local/` 是运行时缓存（auth token、同步快照），不提交 git
 - `release-info.json` 应与 `package.json` 的 `version` 保持一致，用于启动前的版本提示与更新说明
 - 端口 `6001` 必须与飞书应用后台配置的回调地址一致
-- 飞书应用需开通权限：`docx:document`、`wiki:wiki:readonly`、`board:whiteboard:node:create`、`board:whiteboard:node:read`、`docs:document.media:upload`、`contact:user.base:readonly`
+- 飞书应用需开通权限：`docx:document`、`wiki:wiki:readonly`、`board:whiteboard:node:create`、`board:whiteboard:node:read`、`docs:document.media:upload`、`docs:document.media:download`、`contact:user.base:readonly`

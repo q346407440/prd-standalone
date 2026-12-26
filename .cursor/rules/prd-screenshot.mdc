@@ -1,5 +1,5 @@
 ---
-description: PRD 设计列截图：只用 Chrome DevTools MCP（user-chrome-devtools）、启用检测、67% 成图法与禁止项；禁止 user-playwright / Playwright MCP 入库截图
+description: PRD 设计列截图：本地 Demo 优先 Chrome DevTools MCP（user-chrome-devtools），需要登录态的真实线上页面可用 user-playwright；启用检测、67% 成图法
 globs: pages/**/*.md
 alwaysApply: false
 ---
@@ -17,8 +17,8 @@ alwaysApply: false
 ## 工具优先级（强制）
 
 1. **先执行启用检测**：在打开本机 Demo、查看页面、产出**设计列入库 PNG** 之前，检查 Cursor 是否已配置并启用 **Chrome DevTools MCP**（MCP server 名常见为 **`user-chrome-devtools`**，或以 Settings → Tools & MCP 列表为准；亦可查看 `mcps/user-chrome-devtools/tools/` 等目录下是否存在 `navigate_page`、`take_screenshot`、`evaluate_script` 等工具描述）。
-2. **若已配置且可用**：**固定使用 Chrome DevTools MCP** 完成导航、快照、**视口截图**、`evaluate_script` 等；**不得**将 **`cursor-ide-browser`**、**`user-playwright`** 或其它浏览器 MCP 作为截图首选。
-3. **仅当**未配置、未启用、连接失败（且 **profile 占用重试**仍失败）时：设计列标 **截图待补**；**禁止**改用 **`user-playwright`** / Playwright MCP 入库截图。核实 UI 结构可用 **cursor-ide-browser**，但**入库 PNG 仍须 DevTools**，拿不到就待补。
+2. **本地 Demo 场景**：优先使用 Chrome DevTools MCP 完成导航、快照、**视口截图**、`evaluate_script` 等。
+3. **需要登录态的真实线上页面**（DevTools 独立 profile 没登录、进不去）：可以用 **`user-playwright`** 产出入库截图，落盘与裁切方式与 DevTools 一致。**未配置、未启用、连接失败**（且 **profile 占用重试**仍失败）时同样可改用 **`user-playwright`**；仍不行再设计列标 **截图待补**。核实 UI 结构也可用 **cursor-ide-browser**，但它**不**产出入库 PNG。
 
 ## Chrome DevTools MCP「连不上」：profile 占用
 
@@ -31,21 +31,21 @@ alwaysApply: false
    - macOS 示例：`pkill -f "user-data-dir=.*/chrome-devtools-mcp/chrome-profile"`
    - 或：`ps aux | grep chrome-devtools-mcp/chrome-profile`，对**主进程** `kill <PID>`（子进程通常会随主进程退出）。
 3. **重试** MCP：`list_pages`、`navigate_page` 等应恢复正常。
-4. **仍失败**：PRD 设计列 **截图待补**（可在对话中说明）；**禁止**改用 **`user-playwright`** 截图；**仍禁止**为截图安装 Playwright（见下节）。
+4. **仍失败**：可改用 **`user-playwright`** 截图；仍不行则 PRD 设计列 **截图待补**（可在对话中说明）。
 
 ## 禁止为截图安装额外自动化栈
 
-- **不要**为产出 PRD 设计列截图而 **`npm install` / 引入 Playwright、Puppeteer、Selenium** 等无头浏览器依赖；**不要**在业务仓或 `prd-standalone` 内新增上述依赖「只为截一张图」。
-- **禁止**用已配置的 **`user-playwright`**（或其它 **Playwright** MCP）产出 **colocated** 入库 PNG——即使用户当轮提到 Playwright，入库截图仍只走 **`user-chrome-devtools`**。
-- 成图路径**仅限**：**Chrome DevTools MCP** + 本机 **`sips` / Pillow 等裁切**（无头浏览器栈以外的像素处理可接受）。
-- 若 MCP 暂时不可用：**宁可**在设计列注明 **截图待补**，也**不要**为绕过不可用而 **`npm install`** 无头栈、自建临时爬虫，或改用 Playwright MCP。
+- **不要**为产出 PRD 设计列截图而 **`npm install` / 引入 Puppeteer、Selenium** 等无头浏览器依赖；**不要**在业务仓或 `prd-standalone` 内新增上述依赖「只为截一张图」。
+- 成图路径**仅限**：**Chrome DevTools MCP** 或 **`user-playwright`** 的视口图（写到 `resolve-mcp-tmp.sh` 的目录）+ **`prd-crop-screenshot-rect.py`** 裁进 `pages/<slug>/assets/`。不要另写裁切脚本，也不要为截图安装无头浏览器。
+- 若两个 MCP 都暂时不可用：**宁可**在设计列注明 **截图待补**，也**不要**为绕过不可用而 **`npm install`** 无头栈、自建临时爬虫。
 
-## 页缩放（强制 67%）
+## 页缩放（强制 67%）与落盘
 
-- **设计列入库截图**必须在浏览器 **页缩放 67%** 下完成（与配置端常见观感对齐）。
-- **做法**：`Meta+0` / `Control+0` 复位后，连续 **4 次** `Meta+-` / `Control+-`，直至地址栏显示 **67%**。
-- **缩放复用**：同一 Tab 内**首张图**完成缩放后，**后续图**不再重复 `Meta+0` + 4× `Meta+-`——Chrome 页缩放是 **Tab 级持久**，不刷新则不变。仅在 **navigate_page（整页跳转）** 或 **手动刷新** 后重做缩放。
-- **禁止**：为入库 PNG 使用 **100%** 或任意非 **67%** 页缩放；**禁止**使用 `document.documentElement.style.zoom`（或等价）与页缩放混用。
+- **设计列入库截图**按 67% 观感出图。做法以用户技能 **`user-chrome-devtools-screenshot-page`** / **`user-chrome-devtools-screenshot-region`** 为准，本节不另写一套。
+- **67%**：设一次 `document.documentElement.style.zoom = "0.67"`，设完再取 rect、再截图；同一 Tab 后续图不重设；全部截完清掉。
+- **禁止**用 `press_key` 的 `Meta+0` / `Meta+-`（或系统脚本发 Command+减号）去缩页面。这些按键到不了 Chrome 页缩放，试过即停。
+- **落盘**：先跑 `resolve-mcp-tmp.sh`。`take_screenshot` 的 `filePath` 只写它输出的目录。`/tmp`、仓库目录、省略 `filePath` 都会失败，不要换路径再试。
+- **裁切**：用 region 技能的 `prd-crop-screenshot-rect.py`，`--out` 写到 `pages/<slug>/assets/`。不要另写 Pillow。
 
 ## 两阶段截图流程（强制）
 
@@ -62,14 +62,12 @@ alwaysApply: false
 - 目的：对**已确定**的若干状态，按 67% 规范快速产出入库 PNG。
 - **状态构造用 `evaluate_script` 合并**：将探索阶段试过的多步交互（切 Tab、展开折叠卡、点击按钮、填值、失焦等）**合并到一次 `evaluate_script`** 中完成，**不再重复** `take_snapshot` → `click(uid)` → `take_snapshot` 的逐步链路。脚本末尾 `scrollIntoView` 目标容器并返回 `getBoundingClientRect()` + `innerWidth`/`innerHeight`。
 - **`evaluate_script` 内用 DOM API**（`querySelector`、`.click()`、原生 input setter + `dispatchEvent`、`.blur()`）构造状态；React 更新需 `await new Promise(r => setTimeout(r, 60~100))`。
-- **同模块多张图**：在入库阶段内，每张图为 **一次 `evaluate_script`（构造+rect）+ 一次 `take_screenshot`（无 uid）+ 一次 Python 裁切**，三步一图。
+- **同模块多张图**：每张图是 **一次 `evaluate_script`（构造+rect）+ 一次 `take_screenshot`（filePath 在临时目录）+ 一次 `prd-crop-screenshot-rect.py`**。
 
 ## 标准成图方法（模块 / 局部）
 
 - **禁止**使用 DevTools **`take_screenshot(uid)`** 作为设计列入库成图（67% 下节点盒映射易错）。
-- **必须**采用：**整视口** `take_screenshot`（**不传 uid**）得到 PNG，再用目标元素的 **`getBoundingClientRect()`**（与视口同一时刻、同为 CSS 像素）按  
-  **`裁切像素 = rect × (PNG 像素宽高 ÷ window.innerWidth / innerHeight)`**  
-  在本机裁切后写入 **`pages/<slug>/assets/xxx.png`**（slug 取当前激活文档）。
+- **必须**采用：视口 `take_screenshot`（**不传 uid**，`filePath` 在 `resolve-mcp-tmp.sh` 的目录里）+ `getBoundingClientRect()`，再用 **`prd-crop-screenshot-rect.py`** 写入 **`pages/<slug>/assets/xxx.png`**。不要手写裁切比例。
 - **浮层 / 下拉**：若目标与主容器分离，对**相关多块** rect **求并集**后再裁切，可略加 padding 保留阴影。
 - **成图前**可对目标 `scrollIntoView`；需隐藏 Demo-only 控件时可用 `evaluate_script` 注入 `<style>`，**不得**改业务源码。
 

@@ -266,8 +266,9 @@ export function normalizeAnnotationsDoc(raw) {
 
 export function getCellColumnKey(headers, ci) {
   const header = String(headers?.[ci] || '').trim();
-  if (/交互/.test(header)) return 'interaction';
-  if (/逻辑/.test(header)) return 'logic';
+  // 新列名优先；存量「交互 / 逻辑 / 能力/期望」仍映射到同一语义键
+  if (/前端能力期望|能力\/期望|交互/.test(header)) return 'interaction';
+  if (/后端逻辑注意事项|逻辑/.test(header)) return 'logic';
   if (/设计|原型/.test(header)) return 'design';
   return `col-${ci + 1}`;
 }

@@ -1,3 +1,4 @@
+import { canonicalPrdColumnName } from './prd-constants.js';
 import { splitMarkdownByInlineImages } from './prd-inline-image-split.js';
 import { parseListPrefix } from './prd-list-utils.js';
 import { createImageElement, parseMarkdownImage } from './prd-image-markdown.js';
@@ -92,7 +93,7 @@ export function parseGfmTable(block) {
       .split('|')
       .map((c) => c.replace(/^ /, '').trimEnd());
 
-  const headers = parseRow(tableLines[0]);
+  const headers = parseRow(tableLines[0]).map((h) => canonicalPrdColumnName(h));
   const rows = tableLines.slice(2).map((line) => parseRow(line).map(parseCellElement));
   return { type: 'table', headers, rows };
 }
@@ -111,7 +112,9 @@ const ANY_CELL_MARKER_RE = /^<!--\s*cell:/;
 export function parseCellFormatTable(raw, blockMeta) {
   const lines = raw.split('\n');
   const colsStr = blockMeta?.cols || '';
-  const headers = colsStr ? colsStr.split(',').map((c) => c.trim()) : [];
+  const headers = colsStr
+    ? colsStr.split(',').map((c) => canonicalPrdColumnName(c.trim())).filter(Boolean)
+    : [];
 
   const rowMap = new Map();
 
@@ -160,7 +163,7 @@ export function parseCellFormatTable(raw, blockMeta) {
     if (cellMatch) {
       flushCell();
       currentRowNum = Number(cellMatch[1]);
-      currentCellCol = cellMatch[2];
+      currentCellCol = canonicalPrdColumnName(cellMatch[2]);
       currentCellLines = [];
       continue;
     }

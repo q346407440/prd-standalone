@@ -47,7 +47,9 @@ export function findDocMdFile(pagesDir, slug) {
   if (!fs.existsSync(docDir)) return null;
   const files = fs.readdirSync(docDir).filter(f => f.endsWith('.md'));
   if (files.length === 0) return null;
-  return path.join(docDir, files[0]);
+  const withMeta = files.filter(f => fs.existsSync(path.join(docDir, `${path.basename(f, '.md')}.meta.json`)));
+  const chosen = (withMeta.length > 0 ? withMeta : files).slice().sort()[0];
+  return path.join(docDir, chosen);
 }
 
 /** 从文件路径中提取展示用的 title（文件名去掉 .md 后缀） */

@@ -12,6 +12,7 @@ import {
   CREATE_DOC_API,
   SWITCH_DOC_API,
   BACKUP_DOC_API,
+  EXPORT_PDF_API,
   DEFAULT_PRD_SLUG,
 } from './prd-constants.js';
 import { slugToApiSuffix, encodePrdResourcePath } from './prd-utils.js';
@@ -289,6 +290,43 @@ export async function cutImageToClipboard(src, onDelete) {
   onDelete?.();
   emitPrdToast('图片剪切成功');
   return true;
+}
+
+/** 后端 Chrome 按前端版式导出 PDF，触发浏览器下载 */
+export async function exportPrdPdf(slug) {
+  if (!slug) throw new Error('exportPrdPdf: slug is required');
+  const res = await fetch(`${EXPORT_PDF_API}${slugToApiSuffix(slug)}`, {
+    method: 'GET',
+    cache: 'no-store',
+  });
+  const contentType = String(res.headers.get('content-type') || '');
+  if (!res.ok || !contentType.includes('application/pdf')) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `export pdf failed: ${res.status}`);
+  }
+  const blob = await res.blob();
+  const disposition = String(res.headers.get('content-disposition') || '');
+  let fileName = `${slug}.pdf`;
+  const utfMatch = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  const plainMatch = disposition.match(/filename="?([^";]+)"?/i);
+  if (utfMatch?.[1]) {
+    try {
+      fileName = decodeURIComponent(utfMatch[1]);
+    } catch {
+      fileName = utfMatch[1];
+    }
+  } else if (plainMatch?.[1]) {
+    fileName = plainMatch[1];
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  return { fileName, size: blob.size };
 }
 
 export function getImageFromPaste(e) {

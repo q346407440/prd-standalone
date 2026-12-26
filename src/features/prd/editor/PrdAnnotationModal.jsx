@@ -4,8 +4,8 @@ import { DEFAULT_IGNORE_TAGS, createRegionDraft, relabelRegions } from './prd-an
 
 const HANDLE_NAMES = ['nw', 'ne', 'sw', 'se'];
 const COLUMN_LABELS = {
-  interaction: '交互',
-  logic: '逻辑',
+  interaction: '前端能力期望',
+  logic: '后端逻辑注意事项',
 };
 const CHANGE_TYPE_OPTIONS = [
   {

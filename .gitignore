@@ -61,3 +61,9 @@ tmp-chrome-*.png
 *.njsproj
 *.sln
 *.sw?
+
+# AI 评论 step 排查导出（含任务 I/O，不入库）
+tools/ai-review-step-inspector/data/
+
+# 归档的旧文件（不入库）
+_归档/

@@ -45,6 +45,8 @@ const FEISHU_OAUTH_SCOPES = [
   'board:whiteboard:node:create',
   'board:whiteboard:node:read',
   'docs:document.media:upload',
+  // 从飞书拉取文档时下载正文/表格内的图片（batch_get_tmp_download_url 需要 users 身份的该权限）
+  'docs:document.media:download',
 ];
 
 const BLOCK_TYPE_PAGE = 1;
@@ -1660,21 +1662,37 @@ async function writeBlocksToDocument(state, accessToken, documentId, blocks, add
           return { ...base, block_id, children };
         });
         const topLevelIds = normalizedSlice.filter((n) => !n._isChild).map((n) => n.block_id);
-        const descendants = normalizedSlice.map((n) => stripDescendantNodeForApi(n));
-        await docxCreateDescendants(state, accessToken, documentId, documentId, {
-          index: currentInsertIndex != null && currentInsertIndex >= 0 ? currentInsertIndex : -1,
-          children_id: topLevelIds,
-          descendants,
-        });
-        // descendant API 不直接返回新建块的真实 block_id 列表；
-        // 用 fetchRootBlockIds 回查，按插入位置切片取真实顶层 ID。
-        const liveIds = await fetchRootBlockIds(state, accessToken, documentId);
-        const insertAt = currentInsertIndex != null && currentInsertIndex >= 0
-          ? currentInsertIndex
-          : (liveIds.length - topLevelIds.length);
-        const realTopIds = liveIds.slice(insertAt, insertAt + topLevelIds.length);
-        createdBlockIds.push(...realTopIds);
-        advanceIndex(topLevelIds.length);
+        // 飞书 children_id / descendants 单次上限 50：按顶层节点切批，子节点跟随其根。
+        const byId = new Map(normalizedSlice.map((n) => [n.block_id, n]));
+        function collectSubtree(rootId, out, seen) {
+          if (seen.has(rootId)) return;
+          seen.add(rootId);
+          const node = byId.get(rootId);
+          if (!node) return;
+          out.push(node);
+          for (const cid of node.children || []) collectSubtree(cid, out, seen);
+        }
+        for (let i = 0; i < topLevelIds.length; i += MAX_LINEAR_BLOCKS_PER_REQUEST) {
+          const batchTopIds = topLevelIds.slice(i, i + MAX_LINEAR_BLOCKS_PER_REQUEST);
+          const batchNodes = [];
+          const seen = new Set();
+          for (const tid of batchTopIds) collectSubtree(tid, batchNodes, seen);
+          const descendants = batchNodes.map((n) => stripDescendantNodeForApi(n));
+          await docxCreateDescendants(state, accessToken, documentId, documentId, {
+            index: currentInsertIndex != null && currentInsertIndex >= 0 ? currentInsertIndex : -1,
+            children_id: batchTopIds,
+            descendants,
+          });
+          // descendant API 不直接返回新建块的真实 block_id 列表；
+          // 用 fetchRootBlockIds 回查，按插入位置切片取真实顶层 ID。
+          const liveIds = await fetchRootBlockIds(state, accessToken, documentId);
+          const insertAt = currentInsertIndex != null && currentInsertIndex >= 0
+            ? currentInsertIndex
+            : (liveIds.length - batchTopIds.length);
+          const realTopIds = liveIds.slice(insertAt, insertAt + batchTopIds.length);
+          createdBlockIds.push(...realTopIds);
+          advanceIndex(batchTopIds.length);
+        }
       } else {
         // 无嵌套：走原 children API；strip 掉 descendant 节点的内部字段（block_id/children/_isChild）
         const apiChildren = flat.map((n) => {
@@ -1690,21 +1708,37 @@ async function writeBlocksToDocument(state, accessToken, documentId, blocks, add
           } = n;
           return rest;
         });
-        const result = await docxCreateChildren(state, accessToken, documentId, documentId, apiChildren, currentInsertIndex);
-        const ids = (result.children || []).map((c) => c.block_id).filter(Boolean);
-        createdBlockIds.push(...ids);
-        advanceIndex(ids.length);
+        // 飞书 children/create 单次最多 50 个
+        for (let i = 0; i < apiChildren.length; i += MAX_LINEAR_BLOCKS_PER_REQUEST) {
+          const chunk = apiChildren.slice(i, i + MAX_LINEAR_BLOCKS_PER_REQUEST);
+          const result = await docxCreateChildren(state, accessToken, documentId, documentId, chunk, currentInsertIndex);
+          const ids = (result.children || []).map((c) => c.block_id).filter(Boolean);
+          createdBlockIds.push(...ids);
+          advanceIndex(ids.length);
+        }
       }
     }
 
     async function flushNonImage() {
       if (!nonImageGroups.length) return;
       // 按 group 边界打包：累计节点数接近 MAX_LINEAR_BLOCKS_PER_REQUEST 时 flush。
-      // 单个 group 本身超过阈值时整体发送一次（极端长嵌套，避免切断父子关系）。
+      // 单个超大扁平 group 先按 50 切开，避免 children/create 99992402。
       let sliceGroups = [];
       let sliceCount = 0;
       for (const group of nonImageGroups) {
         if (!group.length) continue;
+        const groupHasNesting = group.some((n) => Array.isArray(n?.children) && n.children.length > 0);
+        if (!groupHasNesting && group.length > MAX_LINEAR_BLOCKS_PER_REQUEST) {
+          if (sliceGroups.length) {
+            await sendSlice(sliceGroups);
+            sliceGroups = [];
+            sliceCount = 0;
+          }
+          for (let i = 0; i < group.length; i += MAX_LINEAR_BLOCKS_PER_REQUEST) {
+            await sendSlice([group.slice(i, i + MAX_LINEAR_BLOCKS_PER_REQUEST)]);
+          }
+          continue;
+        }
         if (sliceGroups.length && sliceCount + group.length > MAX_LINEAR_BLOCKS_PER_REQUEST) {
           await sendSlice(sliceGroups);
           sliceGroups = [];
@@ -3041,5 +3075,63 @@ export function createFeishuSyncApi({ rootDir, publicDir, afterPullComplete } = 
 
       sendJson(res, 404, { ok: false, error: '未找到飞书同步接口' });
     },
+  };
+}
+
+/**
+ * CLI / 脚本用：把 Markdown 解析为 PRD blocks 后追加到已有飞书文档末尾（不覆盖原文）。
+ * 依赖 .env.local 的 FEISHU_APP_ID / FEISHU_APP_SECRET，以及 .local/feishu-auth.json。
+ */
+export async function appendMarkdownToFeishuDocument({
+  rootDir,
+  docUrl,
+  markdown,
+  prefaceBlocks = null,
+  onProgress = null,
+} = {}) {
+  if (!rootDir) throw new Error('缺少 rootDir');
+  if (!docUrl) throw new Error('缺少 docUrl');
+  const md = String(markdown || '');
+  if (!md.trim()) throw new Error('Markdown 为空');
+
+  const state = createServerState({
+    rootDir,
+    publicDir: path.join(rootDir, 'public'),
+  });
+  const config = buildFeishuConfig();
+  if (!config.configured) {
+    throw new Error('飞书环境变量未配置：需要 FEISHU_APP_ID / FEISHU_APP_SECRET');
+  }
+
+  const auth = await ensureValidAccessToken(state, config);
+  const resolved = await resolveDocumentFromUrl(auth.accessToken, docUrl);
+  const parsed = expandParagraphBlocksOnBlankLines(normalizeLegacyBlocks(parsePrd(md)));
+  const blocks = [
+    ...(Array.isArray(prefaceBlocks) ? prefaceBlocks : []),
+    ...parsed,
+  ];
+  if (!blocks.length) throw new Error('解析后没有任何可写入块');
+
+  const report = typeof onProgress === 'function'
+    ? onProgress
+    : (delta, message) => {
+      if (message) console.log(`[feishu-append] ${message}`);
+    };
+
+  const createdIds = await writeBlocksToDocument(
+    state,
+    auth.accessToken,
+    resolved.documentId,
+    blocks,
+    report,
+    undefined,
+  );
+
+  return {
+    documentId: resolved.documentId,
+    documentTitle: resolved.document?.title || '',
+    blockCount: blocks.length,
+    createdRootBlockCount: createdIds.length,
+    targetUrl: docUrl,
   };
 }

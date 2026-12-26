@@ -7,6 +7,7 @@ import {
   FiChevronDown,
   FiCloud,
   FiDownload,
+  FiFile,
   FiFileText,
   FiRefreshCw,
 } from 'react-icons/fi';
@@ -40,10 +41,12 @@ export function PrdToolbar({
   onSwitch,
   onExport,
   onExportNativeMd,
+  onExportPdf,
   onSyncSourceTree,
   onSyncPrototypeHtml,
   exporting = false,
   exportingNativeMd = false,
+  exportingPdf = false,
   syncingSourceTree = false,
   autoBackupOff = false,
   onAutoBackupOffChange,
@@ -698,6 +701,15 @@ export function PrdToolbar({
         >
           <FiFileText className="prd-toolbar__btn-icon" />
           <span>{exportingNativeMd ? '导出中…' : '导出原生 MD'}</span>
+        </button>
+        <button
+          className={`prd-toolbar__btn${exportingPdf ? ' prd-toolbar__btn--active' : ''}`}
+          title="按当前前端版式导出 PDF（本机 Chrome）"
+          onClick={() => onExportPdf?.()}
+          disabled={exportingPdf}
+        >
+          <FiFile className="prd-toolbar__btn-icon" />
+          <span>{exportingPdf ? '导出 PDF…' : '导出 PDF'}</span>
         </button>
         <button
           className={`prd-toolbar__btn${

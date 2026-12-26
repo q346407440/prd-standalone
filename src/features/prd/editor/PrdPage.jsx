@@ -76,6 +76,8 @@ import {
   deleteAnnotationAsset,
   deletePrdImage,
   fetchActiveDoc,
+  fetchDocList,
+  exportPrdPdf,
   syncNativeMdToDirectory,
 } from './prd-api.js';
 import {
@@ -168,7 +170,12 @@ export function PrdPage() {
   const [activeTocId, setActiveTocId] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
   const [isExportingNativeMd, setIsExportingNativeMd] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isSyncingSourceTree, setIsSyncingSourceTree] = useState(false);
+  const isPdfExportMode = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('pdf') === '1';
+  }, []);
   /** 按 slug 关闭自动备份（仅内存；刷新页面后清空，全部恢复为开启） */
   const [autoBackupOffBySlug, setAutoBackupOffBySlug] = useState({});
   /** 外部更新 annotations 或 public/prd 图片时递增，用于 /<prd>/ 图 URL 缓存穿透 */
@@ -763,13 +770,34 @@ export function PrdPage() {
   }, []);
 
   // 初次載入（先获取 active-doc，再并行加载 md/meta/annotations）
+  // ?pdf=1&slug=doc-xxx：后端导出专用，按 slug 加载且不改写 active-doc
   useEffect(() => {
-    fetchActiveDoc().then(({ slug, mdPath }) => {
+    const params = typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search)
+      : null;
+    const pdfMode = params?.get('pdf') === '1';
+    const forcedSlug = String(params?.get('slug') || '').trim();
+
+    const boot = async () => {
+      let slug;
+      let mdPath;
+      if (pdfMode && forcedSlug) {
+        const docs = await fetchDocList();
+        const hit = docs.find((d) => d.slug === forcedSlug);
+        if (!hit) throw new Error(`文档不存在：${forcedSlug}`);
+        slug = forcedSlug;
+        mdPath = `/pages/${forcedSlug}/${hit.title}.md`;
+      } else {
+        ({ slug, mdPath } = await fetchActiveDoc());
+      }
+
       activeSlugRef.current = slug;
       activeMdPathRef.current = mdPath;
       setActiveSlug(slug);
       fetchPrdMd(mdPath)
-        .then((md) => applyLoadedPrdMd(md, { restoreSnapshot: readPersistedViewportSnapshot(slug) }))
+        .then((md) => applyLoadedPrdMd(md, {
+          restoreSnapshot: pdfMode ? null : readPersistedViewportSnapshot(slug),
+        }))
         .catch((e) => setLoadErr(e.message));
       fetchPrdMeta(slug)
         .then((meta) => {
@@ -795,8 +823,45 @@ export function PrdPage() {
           annotationsReadyRef.current = true;
           setAnnotationsDoc(normalized);
         });
-    });
+    };
+
+    boot().catch((e) => setLoadErr(e.message || String(e)));
   }, [applyLoadedPrdMd]);
+
+  // 后端 PDF 导出页：挂上打印壳，图片就绪后打 data-prd-pdf-ready=1
+  useEffect(() => {
+    if (!isPdfExportMode || typeof document === 'undefined') return undefined;
+    document.documentElement.classList.add('prd-pdf-export');
+    document.documentElement.dataset.prdPdfReady = '0';
+    return () => {
+      document.documentElement.classList.remove('prd-pdf-export');
+      delete document.documentElement.dataset.prdPdfReady;
+    };
+  }, [isPdfExportMode]);
+
+  useEffect(() => {
+    if (!isPdfExportMode || !blocks || typeof document === 'undefined') return undefined;
+    let cancelled = false;
+    const markReady = async () => {
+      const waitImg = (img) => {
+        if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+        return new Promise((resolve) => {
+          const done = () => resolve();
+          img.addEventListener('load', done, { once: true });
+          img.addEventListener('error', done, { once: true });
+        });
+      };
+      // 等一帧让 BlockCanvas 挂上 img
+      await new Promise((r) => window.requestAnimationFrame(() => r()));
+      await Promise.all(Array.from(document.images || []).map(waitImg));
+      await new Promise((r) => window.setTimeout(r, 280));
+      if (!cancelled) document.documentElement.dataset.prdPdfReady = '1';
+    };
+    void markReady();
+    return () => {
+      cancelled = true;
+    };
+  }, [isPdfExportMode, blocks]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.EventSource === 'undefined') return undefined;
@@ -1469,6 +1534,32 @@ export function PrdPage() {
     }
   }, [blocks, isExportingNativeMd]);
 
+  const handleExportPdf = useCallback(async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    emitPrdToast('正在导出 PDF…', {
+      id: 'prd-export-pdf',
+      tone: 'warning',
+      duration: null,
+    });
+    try {
+      const exported = await exportPrdPdf(activeSlugRef.current);
+      emitPrdToast(`导出成功：${exported.fileName}`, {
+        id: 'prd-export-pdf',
+        tone: 'success',
+        duration: 2400,
+      });
+    } catch (error) {
+      emitPrdToast(`导出 PDF 失败：${error?.message || error}`, {
+        id: 'prd-export-pdf',
+        tone: 'error',
+        duration: 4200,
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  }, [isExportingPdf]);
+
   const handleSyncSourceTree = useCallback(async ({
     currentTitle = '',
     targetDir = '',
@@ -2068,7 +2159,7 @@ export function PrdPage() {
   return (
     <ActiveSlugProvider value={activeSlug}>
     <PrdCopyPathSnippetContext.Provider value={copyPathSnippetApi}>
-    <div className="prd-page">
+    <div className={`prd-page${isPdfExportMode ? ' prd-page--pdf-export' : ''}`}>
         <ToastViewport toasts={toasts} />
 
         {/* 刪除確認彈窗 */}
@@ -2095,6 +2186,7 @@ export function PrdPage() {
               blocks={blocks}
               exporting={isExporting}
               exportingNativeMd={isExportingNativeMd}
+              exportingPdf={isExportingPdf}
               syncingSourceTree={isSyncingSourceTree}
               autoBackupOff={!!autoBackupOffBySlug[activeSlug]}
               onAutoBackupOffChange={(off) => {
@@ -2107,6 +2199,7 @@ export function PrdPage() {
               }}
               onExport={handleExportStandalone}
               onExportNativeMd={handleExportNativeMd}
+              onExportPdf={handleExportPdf}
               onSyncSourceTree={handleSyncSourceTree}
               onSyncPrototypeHtml={handleSyncPrototypeHtml}
               onSwitch={(slug) => {

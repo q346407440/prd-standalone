@@ -315,6 +315,17 @@
   box-sizing: border-box;
 }
 
+.prd-md-preview-blockquote {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border-left: 3px solid #d9e2f0;
+  padding-left: 12px;
+  margin: 4px 0;
+  color: #666;
+}
+
 .prd-md-preview-list-line {
   display: flex;
   align-items: flex-start;

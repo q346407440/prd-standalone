@@ -27,6 +27,7 @@ const API_BACKUP_DOC = '/__prd__/backup-doc';
 const API_SYNC_NATIVE_MD = '/__prd__/sync-native-md';
 const API_PICK_DIRECTORY = '/__prd__/pick-directory';
 const API_READ_PROTOTYPE_HTML_DIR = '/__prd__/read-prototype-html-dir';
+const API_EXPORT_PDF = '/__prd__/export-pdf';
 
 const PRD_PAGES_DIR = path.join(__dirname, 'pages');
 const PRD_ACTIVE_FILE = path.join(__dirname, 'pages', '.active-doc.json');
@@ -93,6 +94,18 @@ function attachMiddleware(server, liveSync, docHandlers, fileHandlers) {
     }
     if (pathOnly === API_READ_PROTOTYPE_HTML_DIR && req.method === 'POST') {
       fileHandlers.readPrototypeHtmlDir(req, res);
+      return;
+    }
+    if (pathOnly === API_EXPORT_PDF && req.method === 'GET') {
+      Promise.resolve(fileHandlers.exportPdf(req, res)).catch((error) => {
+        if (res.headersSent) return;
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({
+          ok: false,
+          error: error?.message || String(error),
+        }));
+      });
       return;
     }
 

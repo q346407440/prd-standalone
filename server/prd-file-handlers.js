@@ -286,11 +286,16 @@ import {
   findDocMdFile,
   mdFileToMetaPath,
   mdFileToAnnotationsPath,
+  mdFileToTitle,
 } from './prd-doc-handlers.js';
+import { renderPrdPageToPdf } from './prd-export-pdf.js';
+import { toSafeDocBaseName } from '../shared/prd-filename-sanitize.js';
 
 function safeImageFilename(name) {
   const base = path.basename(String(name));
-  if (!/^[\w.-]+\.(png|jpe?g|gif|webp)$/i.test(base)) return null;
+  // \w 只认 ASCII，中文等 Unicode 文件名（如 colocated 截图用中文语义命名）会被误判非法；
+  // 这里只挡真正危险的字符（路径分隔符、控制符）和扩展名校验，中文/其它 Unicode 字符放行。
+  if (!/^[^\\/\x00-\x1f]+\.(png|jpe?g|gif|webp)$/i.test(base)) return null;
   if (base.includes('..')) return null;
   return base;
 }
@@ -1375,6 +1380,55 @@ export function createFileHandlers({ rootDir, pagesDir, activeFile, annotationAs
       } catch (e) {
         res.statusCode = 500;
         res.end(String(e?.message || e));
+      }
+    },
+
+    /**
+     * GET /__prd__/export-pdf?slug=doc-025
+     * 用本机 Chrome 打开前端 ?pdf=1 打印页，按编辑器版式导出 PDF。
+     */
+    async exportPdf(req, res) {
+      try {
+        const urlObj = new URL(req.url, 'http://localhost');
+        const slug = urlObj.searchParams.get('slug') || readActiveDocSlug(pagesDir, activeFile);
+        if (!isSafeDocSlug(slug)) {
+          res.statusCode = 400;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          return res.end(JSON.stringify({ ok: false, error: `invalid slug: ${slug}` }));
+        }
+        const mdFile = findDocMdFile(pagesDir, slug);
+        if (!mdFile) {
+          res.statusCode = 404;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          return res.end(JSON.stringify({ ok: false, error: 'doc not found' }));
+        }
+
+        const host = String(req.headers.host || '127.0.0.1:6001').trim() || '127.0.0.1:6001';
+        const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim() || 'http';
+        const pageUrl = `${proto}://${host}/?pdf=1&slug=${encodeURIComponent(slug)}`;
+
+        const pdfBuffer = await renderPrdPageToPdf({ pageUrl });
+        const title = mdFileToTitle(mdFile);
+        const baseName = toSafeDocBaseName(title) || slug;
+        const fileName = `${baseName}.pdf`;
+
+        // 顺带落一份到文档 assets，方便在仓库侧直接打开
+        const assetsDir = docAssetsDir(slug);
+        if (assetsDir) {
+          fs.mkdirSync(assetsDir, { recursive: true });
+          fs.writeFileSync(path.join(assetsDir, fileName), pdfBuffer);
+        }
+
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Length', String(pdfBuffer.length));
+        res.end(pdfBuffer);
+      } catch (e) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ ok: false, error: String(e?.message || e) }));
       }
     },
   };

@@ -60,10 +60,19 @@ function renderListLinePreviewHtml(parsed) {
   return `<div class="${classes.join(' ')}" style="padding-left:${pad}px"><span class="prd-md-preview-list-line__marker">${markerEsc}</span><span class="prd-md-preview-list-line__body">${body}</span></div>`;
 }
 
+/** 引用行：`> ` 前綴（與列表前綴一樣逐行處理，不做多行合併，和列表行同層堆疊）。 */
+const BLOCKQUOTE_LINE_RE = /^>\s?(.*)$/;
+
+function renderBlockquoteLinePreviewHtml(content) {
+  const body = content.trim() ? md.renderInline(content) : '';
+  return `<blockquote class="prd-md-preview-blockquote">${body}</blockquote>`;
+}
+
 /**
  * 段落預覽：與編輯態（markdown 前綴列表、無 ul 節點）對齊。
  * - 空白段（\n\n）→ 多個段落塊，段間留白與原 `<br /><br />` 相近
  * - 列表行：flex hanging indent（見 renderListLinePreviewHtml）
+ * - 引用行（`> `）：blockquote（見 renderBlockquoteLinePreviewHtml）
  * - 純文字行：塊級行容器，與列表行同層堆疊
  */
 export function renderParagraphMarkdownPreviewToHtml(raw) {
@@ -77,6 +86,10 @@ export function renderParagraphMarkdownPreviewToHtml(raw) {
         .map((line) => {
           const trimmed = line.trimEnd();
           if (!trimmed.trim()) return '';
+          const bq = trimmed.match(BLOCKQUOTE_LINE_RE);
+          if (bq) {
+            return renderBlockquoteLinePreviewHtml(bq[1]);
+          }
           const parsed = parseListPrefix(trimmed);
           if (parsed) {
             return renderListLinePreviewHtml(parsed);

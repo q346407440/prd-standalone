@@ -16,7 +16,7 @@ export const PRD_EVENTS_API = '/__prd__/events';
 export const ENABLE_IMAGE_ANNOTATION_UI = false;
 
 /**
- * 表格「交互 / 逻辑」列上的「待确认」「仅参考」控件与单元格高亮样式。
+ * 表格「前端能力期望 / 后端逻辑注意事项」列上的「待确认」「仅参考」控件与单元格高亮样式。
  * 为 false 时不挂载相关组件（含每格 useViewportFit / 弹层监听），不读取 getCellState；PrdPage 不向子树传入写入回调（与 ENABLE_IMAGE_ANNOTATION_UI 一致）；perf key 不读 cellStates、不序列化 changeIntent / pendingConfirm。
  * `.annotations.json` 仍照常加载与保存；需要时再改为 true。
  */
@@ -27,6 +27,7 @@ export const LIST_DOCS_API = '/__prd__/list-docs';
 export const CREATE_DOC_API = '/__prd__/create-doc';
 export const SWITCH_DOC_API = '/__prd__/switch-doc';
 export const BACKUP_DOC_API = '/__prd__/backup-doc';
+export const EXPORT_PDF_API = '/__prd__/export-pdf';
 export const TOC_OPEN_STORAGE_KEY = 'prd-editor:toc-open';
 
 export const DEFAULT_PRD_SLUG = 'doc-001';
@@ -84,7 +85,24 @@ export const ELEMENT_TYPE_LABELS = {
   mindmap: '思维导图',
 };
 
-export const PRD_SECTION_HEADERS = ['设计/原型稿', '交互', '逻辑'];
+/** 常规三列表头（新建表格 / prd-section 模板） */
+export const PRD_SECTION_HEADERS = ['设计/原型稿', '前端能力期望', '后端逻辑注意事项'];
+
+/**
+ * 存量列名 → 现行列名。打开/解析时归一，下次保存写出新名。
+ * 内部语义键仍用 interaction / logic（见 getCellColumnKey）。
+ */
+export const PRD_COLUMN_NAME_ALIASES = {
+  交互: '前端能力期望',
+  '能力/期望': '前端能力期望',
+  逻辑: '后端逻辑注意事项',
+};
+
+/** 将表头或 cell:rN:列名 归一为现行列名；未知名原样返回 */
+export function canonicalPrdColumnName(name) {
+  const trimmed = String(name || '').trim();
+  return PRD_COLUMN_NAME_ALIASES[trimmed] || trimmed;
+}
 
 export const EMPTY_BLOCK_PERF_KEYS = {
   selectionKey: 'none',

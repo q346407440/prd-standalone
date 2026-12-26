@@ -172,4 +172,28 @@ describe('parsePrd', () => {
     expect(ser).not.toMatch(/\*\s+[^\n]+\n\n\*/);
     expect(ser.split('\n').filter(Boolean)).toHaveLength(3);
   });
+
+  it('存量列名「交互/逻辑」解析归一为「前端能力期望/后端逻辑注意事项」，序列化写出新名', () => {
+    const md = [
+      '<!-- block:table cols="设计/原型稿,交互,逻辑" -->',
+      '<!-- cell:r1:设计/原型稿 -->',
+      '设计内容',
+      '<!-- cell:r1:交互 -->',
+      '能力内容',
+      '<!-- cell:r1:逻辑 -->',
+      '后端内容',
+      '<!-- /block:table -->',
+    ].join('\n');
+    const blocks = parsePrd(md);
+    const t = blocks.find((b) => b.type === 'table');
+    expect(t.content.headers).toEqual(['设计/原型稿', '前端能力期望', '后端逻辑注意事项']);
+    expect(t.content.rows[0][1].elements[0].markdown).toContain('能力内容');
+    expect(t.content.rows[0][2].elements[0].markdown).toContain('后端内容');
+    const ser = serializePrd(blocks);
+    expect(ser).toContain('cols="设计/原型稿,前端能力期望,后端逻辑注意事项"');
+    expect(ser).toContain('<!-- cell:r1:前端能力期望 -->');
+    expect(ser).toContain('<!-- cell:r1:后端逻辑注意事项 -->');
+    expect(ser).not.toContain('cell:r1:交互');
+    expect(ser).not.toContain('cell:r1:逻辑');
+  });
 });

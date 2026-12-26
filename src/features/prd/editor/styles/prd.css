@@ -10,6 +10,47 @@
   position: relative;
 }
 
+/* 后端 Chrome 导出 PDF（?pdf=1）：展开全文、隐藏编辑壳，避免只打出一屏 */
+html.prd-pdf-export,
+html.prd-pdf-export body,
+html.prd-pdf-export #root {
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+  background: #fff !important;
+}
+
+.prd-page--pdf-export {
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+  background: #fff !important;
+}
+
+.prd-page--pdf-export .prd-toolbar,
+.prd-page--pdf-export .prd-page__toc-pane,
+.prd-page--pdf-export .prd-page__toc-toggle,
+.prd-page--pdf-export .prd-add-end,
+.prd-page--pdf-export .prd-toast-viewport,
+.prd-page--pdf-export .floating-action-bubble,
+.prd-page--pdf-export .prd-selection-toolbar {
+  display: none !important;
+}
+
+.prd-page--pdf-export .prd-page__layout,
+.prd-page--pdf-export .prd-page__content-pane,
+.prd-page--pdf-export .prd-page__content-scroll {
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+
+.prd-page--pdf-export .prd-page__content-scroll {
+  padding: 8px 28px 40px;
+}
+
 .prd-page__layout {
   flex: 1;
   min-height: 0;

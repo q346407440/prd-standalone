@@ -62,7 +62,7 @@ describe('ensureIslandEndMarkers', () => {
 describe('BLOCK_OPENING_LINE_RE', () => {
   it('匹配带 cols 的 table opening', () => {
     expect(
-      '<!-- block:table cols="设计,交互,逻辑" -->'.trim().match(BLOCK_OPENING_LINE_RE)?.[1],
+      '<!-- block:table cols="设计,前端能力期望,后端逻辑注意事项" -->'.trim().match(BLOCK_OPENING_LINE_RE)?.[1],
     ).toBe('table');
   });
 });
